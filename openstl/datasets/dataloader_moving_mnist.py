@@ -275,11 +275,11 @@ if __name__ == '__main__':
     dataloader_train, _, dataloader_test = \
         load_data(batch_size=16,
                   val_batch_size=4,
-                  data_root='../../data/',
-                  num_workers=4,
+                  data_root='/home/sukui/03.projects/01.pgt/OpenSTL/data',
+                  num_workers=1,
                   data_name='mnist',
                   pre_seq_length=10, aft_seq_length=10,
-                  distributed=True, use_prefetcher=False)
+                  distributed=False, use_prefetcher=False)
 
     print(len(dataloader_train), len(dataloader_test))
     for item in dataloader_train:
