@@ -53,7 +53,7 @@ class ImageToVideoConverter:
             # This is robust to different data_root depths
             well_dir = focus_dir.parent.name # e.g., 'well1'
             level2_dir = focus_dir.parent.parent.name # e.g., 'D2020.11.27_S00120_I0869_D'
-            level1_dir = level2_dir.replace(".", "_")
+            level2_dir = level2_dir.replace(".", "_")
             level1_dir = focus_dir.parent.parent.parent.name # e.g., '【Zou Guofang】43474'
 
             # Clean and format level1_dir
