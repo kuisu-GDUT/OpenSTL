@@ -1,17 +1,23 @@
 import os
+from pathlib import Path
 import numpy as np
 import warnings
+import logging
 
 from torch.utils.data import Dataset
 from openstl.datasets.pipelines.transforms import (Compose, CenterCrop, ClipToTensor,
                                                    Resize, Normalize)
 from openstl.datasets.utils import create_loader
+from openstl.utils import show_video_line
 
 try:
     from decord import VideoReader, cpu
 except ImportError:
     VideoReader, cpu = None, None
 
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
 def int_to_str(num, str_len=6):
     assert isinstance(num, (int, str))
@@ -51,10 +57,15 @@ class EmbryoVedioDataset(Dataset):
         self.keep_aspect_ratio = keep_aspect_ratio
         self.num_segment = num_segment
         assert list_path.endswith('csv')
+        self.mode = os.path.basename(list_path).split('.')[0].lower()
+        assert self.mode in ['train', 'val', 'test']
 
         import pandas as pd
-        file_list = pd.read_csv(list_path, header=None, delimiter=',')
-        self.file_list = list(file_list["file_path"])
+        df_file = pd.read_csv(list_path, delimiter=',')
+        df_file['file_path'] = df_file.apply(lambda row: os.path.join(row['root'], row['filename']), axis=1)
+        self.file_list = list(df_file["file_path"])
+        self.start_frame_list = list(df_file["start_frame"])
+        assert len(self.file_list) == len(self.start_frame_list), "file_list and label_list should have the same length."
         # self.label_array = list(file_list.values[1:, 0])
 
         self.data_transform = Compose([
@@ -67,7 +78,7 @@ class EmbryoVedioDataset(Dataset):
         self.mean = None
         self.std = None
 
-    def loadvideo_decord(self, sample, sample_rate_scale=1):
+    def loadvideo_decord(self, sample, start_frame:int):
         """Load video content using Decord"""
         fname = sample
 
@@ -98,27 +109,28 @@ class EmbryoVedioDataset(Dataset):
 
         # handle temporal segments
         converted_len = int(self.seq_length * self.frame_sample_rate)
-        seg_len = len(vr) // self.num_segment
+        # seg_len = len(vr) // self.num_segment
 
         all_index = []
-        for i in range(self.num_segment):
-            # TODO: check the logic here
-            if seg_len <= converted_len:
-                index = np.linspace(0, seg_len, num=seg_len // self.frame_sample_rate)
-                index = np.concatenate((index, np.ones(
-                    self.seq_length - seg_len // self.frame_sample_rate) * seg_len))
-                index = np.clip(index, 0, seg_len - 1).astype(np.int64)
-            else:
-                end_idx = np.random.randint(converted_len, seg_len)
-                str_idx = end_idx - converted_len
-                index = np.linspace(str_idx, end_idx, num=self.seq_length)
-                index = np.clip(index, str_idx, end_idx - 1).astype(np.int64)
-            index = index + i*seg_len
-            all_index.extend(list(index))
+        # for i in range(self.num_segment):
+        #     # TODO: 随机采样固定长度
+        #     if seg_len <= converted_len:
+        #         index = np.linspace(0, seg_len, num=seg_len // self.frame_sample_rate)
+        #         index = np.concatenate((index, np.ones(
+        #             self.seq_length - seg_len // self.frame_sample_rate) * seg_len))
+        #         index = np.clip(index, 0, seg_len - 1).astype(np.int64)
+        #     else:
+        #         end_idx = np.random.randint(converted_len, seg_len)
+        #         str_idx = end_idx - converted_len
+        #         index = np.linspace(str_idx, end_idx, num=self.seq_length)
+        #         index = np.clip(index, str_idx, end_idx - 1).astype(np.int64)
+        #     index = index + i*seg_len
+        #     all_index.extend(list(index))
+        all_index = list(range(start_frame, start_frame+converted_len, self.frame_sample_rate))
 
-        all_index = all_index[::int(sample_rate_scale)]
         vr.seek(0)
         buffer = vr.get_batch(all_index).asnumpy()
+        buffer = buffer.transpose((0, 3, 1, 2))  # (T, H, W, C) -> (T, C, H, W)
         return buffer
 
     def _augment_seq(self, buffer):
@@ -127,10 +139,19 @@ class EmbryoVedioDataset(Dataset):
 
     def __len__(self):
         return len(self.file_list)
+    
+    def show_vedio(self, buffer, out_path=None):
+        """Visualize a sequence of video frames."""
+        
+        example_idx = 0
+        show_video_line(buffer, ncols=self.seq_length, vmax=0.6, cbar=False, out_path=out_path, format='png', use_rgb=True)
+
 
     def __getitem__(self, idx):
         sample = self.file_list[idx]
-        buffer = self.loadvideo_decord(sample)
+        start_frame = self.start_frame_list[idx]
+        buffer = self.loadvideo_decord(sample, start_frame=start_frame)
+        self.show_vedio(buffer, out_path=f'/home/sukui/99.tmp/embryo/{os.path.basename(sample)}_{self.mode}.png')
         if len(buffer) == 0:
             while len(buffer) == 0:
                 warnings.warn("video {} not correctly loaded during {}ing".format(sample, self.mode))
@@ -144,29 +165,29 @@ class EmbryoVedioDataset(Dataset):
 
         # transform
         buffer = self.data_transform(buffer).permute(1, 0, 2, 3)  # (C, T, H, W) -> (T, C, H, W)
-        data = buffer[0:self.pre_seq_length, ...]
-        labels = buffer[self.aft_seq_length:self.seq_length, ...]
-        # print(sample, buffer.shape, data.shape, labels.shape)
+        data = buffer[0:-1, ...]
+        labels = buffer[1:, ...]
+        print(sample, buffer.shape, data.shape, labels.shape)
 
         return data, labels
 
 
-def load_data(batch_size, val_batch_size, data_root, num_workers=4, data_name='kinetics400',
+def load_data(batch_size, val_batch_size, data_root, num_workers=4, data_name='embryo_vedio_anno',
               pre_seq_length=4, aft_seq_length=4, in_shape=[4, 3, 256, 256],
-              distributed=False, use_augment=False, use_prefetcher=False, drop_last=False):
+              distributed=False, use_augment=False, use_prefetcher=False, drop_last=False,frame_sample_rate=10):
 
-    assert data_name in ['kinetics400', 'kinetics600', 'kinetics700']
+    assert data_name in ['embryo_vedio_anno']
     data_root = os.path.join(data_root, data_name)
     image_size = in_shape[-1] if in_shape is not None else 256
-    train_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'annotations/train.csv'), image_size,
+    train_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'F0/train.csv'), image_size,
                             pre_seq_length=pre_seq_length, aft_seq_length=aft_seq_length,
-                            frame_sample_rate=2, keep_aspect_ratio=True, use_augment=use_augment)
-    val_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'annotations/val.csv'), image_size,
+                            frame_sample_rate=frame_sample_rate, keep_aspect_ratio=True, use_augment=use_augment)
+    val_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'F0/val.csv'), image_size,
                             pre_seq_length=pre_seq_length, aft_seq_length=aft_seq_length,
-                            frame_sample_rate=2, keep_aspect_ratio=True, use_augment=False)
-    test_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'annotations/test.csv'), image_size,
+                            frame_sample_rate=frame_sample_rate, keep_aspect_ratio=True, use_augment=False)
+    test_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'F0/test.csv'), image_size,
                             pre_seq_length=pre_seq_length, aft_seq_length=aft_seq_length,
-                            frame_sample_rate=2, keep_aspect_ratio=True, use_augment=False)
+                            frame_sample_rate=frame_sample_rate, keep_aspect_ratio=True, use_augment=False)
     dataloader_train = create_loader(train_set,
                                      batch_size=batch_size,
                                      shuffle=True, is_training=True,
@@ -194,10 +215,12 @@ if __name__ == '__main__':
     dataloader_train, _, dataloader_test = \
         load_data(batch_size=16,
                   val_batch_size=4,
-                  data_root='../../data/',
+                  data_root='/home/sukui/01.data/02.embryo_images/',
+                  data_name='embryo_vedio_anno',
                   num_workers=4,
                   pre_seq_length=4, aft_seq_length=4,
-                  use_prefetcher=True, distributed=True)
+                  use_prefetcher=True, distributed=False,
+                  frame_sample_rate=40)
 
     print(len(dataloader_train), len(dataloader_test))
     for item in dataloader_train:
