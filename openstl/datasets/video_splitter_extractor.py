@@ -15,7 +15,7 @@ class VideoDataExtractor:
     """
     Extracts metadata and calculates split points for videos based on a fixed sequence length.
     """
-    def __init__(self, input_dir: str, seq_len: int):
+    def __init__(self, input_dir: str, output_dir: str, seq_len: int, split_ratio: str):
         """
         Initializes the extractor.
 
@@ -24,15 +24,34 @@ class VideoDataExtractor:
             seq_len: The fixed length (in frames) for video segmentation.
         """
         self.input_dir = Path(input_dir).expanduser()
+        self.output_dir = Path(output_dir).expanduser()
         self.seq_len = seq_len
+        self.split_ratio = self._parse_split_ratio(split_ratio)
         self.results = []
+        self.results_split = []
         
         if not self.input_dir.is_dir():
             logging.error(f"Input directory not found: {self.input_dir}")
             raise FileNotFoundError(f"Input directory not found: {self.input_dir}")
-            
-        logging.info(f"Initialized VideoDataExtractor for directory: {self.input_dir}")
-        logging.info(f"Segmentation sequence length: {self.seq_len} frames.")
+        
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        logging.info(f"Initialized VideoSegmentSplitter.")
+        logging.info(f"Input Dir: {self.input_dir}")
+        logging.info(f"Output Dir: {self.output_dir}")
+        logging.info(f"Segmentation Length: {self.seq_len} frames.")
+        logging.info(f"Split Ratio (Train:Val:Test): {split_ratio}")
+
+    def _parse_split_ratio(self, ratio_str: str) -> tuple[float, float, float]:
+        """Parses the 'T:V:E' string into normalized float ratios."""
+        try:
+            parts = [int(p) for p in ratio_str.split(':')]
+            if len(parts) != 3 or any(p < 0 for p in parts):
+                raise ValueError
+            total = sum(parts)
+            return parts[0] / total, parts[1] / total, parts[2] / total
+        except (ValueError, IndexError):
+            logging.error(f"Invalid split ratio format: {ratio_str}. Must be 'T:V:E' (e.g., '8:1:1'). Using default 80:10:10.")
+            return 0.8, 0.1, 0.1
 
     def _extract_metadata(self, video_path: Path) -> dict:
         """
@@ -83,7 +102,7 @@ class VideoDataExtractor:
             'recorded_frames': int(frame_match.group(1)) if frame_match else total_frames
         }
 
-    def _calculate_segments(self, metadata: dict) -> list:
+    def _calculate_segments(self, metadata: dict) -> tuple[list, dict]:
         """
         Calculates the start and end frame points for segmentation.
 
@@ -95,11 +114,19 @@ class VideoDataExtractor:
         """
         total_frames = metadata['total_frames']
         segments = []
-        
         num_segments = total_frames // self.seq_len
         
         logging.debug(f"Video: {metadata['filename']} | Total Frames: {total_frames} | Segments: {num_segments}")
-
+        sample_info = {
+                'root': metadata['root'],
+                'class': metadata['class'],
+                'name': metadata['name'],
+                'filename': metadata['filename'],
+                'frames': total_frames,
+                'start_frame': 0,
+                'end_frame': total_frames
+            }
+        
         for i in range(num_segments):
             start_frame = i * self.seq_len
             end_frame = start_frame + self.seq_len
@@ -115,13 +142,31 @@ class VideoDataExtractor:
                 'end_frame': end_frame
             }
             segments.append(segment_data)
-
-        # Handle the remaining frames if necessary (optional: only full sequences requested by prompt)
-        # if total_frames % self.seq_len != 0:
-        #     # Logic to include the last partial segment
-        #     pass 
             
-        return segments
+        return segments, sample_info
+    
+    def _parse_split_ratio(self, ratio_str: str) -> tuple[float, float, float]:
+        """Parses the 'T:V:E' string into normalized float ratios."""
+        try:
+            parts = [int(p) for p in ratio_str.split(':')]
+            if len(parts) != 3 or any(p < 0 for p in parts):
+                raise ValueError
+            total = sum(parts)
+            return parts[0] / total, parts[1] / total, parts[2] / total
+        except (ValueError, IndexError):
+            logging.error(f"Invalid split ratio format: {ratio_str}. Must be 'T:V:E' (e.g., '8:1:1'). Using default 80:10:10.")
+            return 0.8, 0.1, 0.1
+    
+    def _save_split_csv(self, df: pd.DataFrame, name: str):
+        """Saves a dataframe to the specified output directory."""
+        if df.empty:
+            logging.warning(f"Skipping saving '{name}.csv' as the DataFrame is empty.")
+            return
+            
+        output_path = self.output_dir / f"{name}.csv"
+        df.to_csv(output_path, index=False)
+        logging.info(f"Saved {name} set ({len(df)} segments) to: {output_path}")
+        
 
     def process_videos(self) -> pd.DataFrame:
         """
@@ -139,15 +184,48 @@ class VideoDataExtractor:
             try:
                 metadata = self._extract_metadata(video_path)
                 if metadata:
-                    segments = self._calculate_segments(metadata)
-                    self.results.extend(segments)
-                    # logging.info(f"Processed: {video_path.name}. Generated {len(segments)} segments.")
+                    segments, sample_info = self._calculate_segments(metadata)
+                    self.results.append(sample_info)
+                    self.results_split.extend(segments)
+                    logging.debug(f"Processed: {video_path.name}. Generated {len(segments)} segments.")
             except Exception as e:
                 logging.error(f"Error processing video {video_path.name}: {e}")
 
         # Convert the collected data to a professional DataFrame
         df = pd.DataFrame(self.results)
+        self._save_split_csv(df, "embryo_vedio_all_info")
+        self._split_data(pd.DataFrame(self.results_split))
         return df
+    
+    def _split_data(self, df_split_all: pd.DataFrame):
+        """
+        Splits the collected segment data into training, validation, and test sets.
+
+        Args:
+            ratio_str: A string representing the split ratio in the format 'T:V:E'.
+        """
+        if not self.results_split:
+            logging.warning("No segment data available to split.")
+            return
+        train_ratio, val_ratio, test_ratio = self.split_ratio
+        
+        # Shuffle the DataFrame for randomness
+        df_split_all = df_split_all.sample(frac=1, random_state=42).reset_index(drop=True)
+        
+        total_segments = len(df_split_all)
+        train_end = math.floor(total_segments * train_ratio)
+        val_end = train_end + math.floor(total_segments * val_ratio)
+        
+        df_train = df_split_all.iloc[:train_end]
+        df_val = df_split_all.iloc[train_end:val_end]
+        df_test = df_split_all.iloc[val_end:]
+        
+        logging.info(f"Data split into Train: {len(df_train)}, Val: {len(df_val)}, Test: {len(df_test)} segments.")
+        
+        # Save to CSV files
+        self._save_split_csv(df_train, "train")
+        self._save_split_csv(df_val, "val")
+        self._save_split_csv(df_test, "test")
 
 def main():
     """
@@ -166,10 +244,22 @@ def main():
         help="Root directory containing the video class subfolders (e.g., ~/01.data/videos)"
     )
     parser.add_argument(
+        '--output_dir', 
+        type=str, 
+        default=True, # Default to 'annotation' in current dir
+        help="Directory to save the output CSV annotation files. Default: current_dir/annotation"
+    )
+    parser.add_argument(
         '--seq_len', 
         type=int, 
         default=100, 
         help="Fixed sequence length (in frames) for video segmentation. Default: 100"
+    )
+    parser.add_argument(
+        '--split', 
+        type=str, 
+        default='8:1:1', 
+        help="Train:Validation:Test ratio (e.g., '8:1:1'). Default: '8:1:1'"
     )
 
     args = parser.parse_args()
@@ -184,18 +274,17 @@ def main():
         
         extractor = VideoDataExtractor(
             input_dir=args.input_dir,
+            output_dir=args.output_dir,
+            split_ratio=args.split,
             seq_len=args.seq_len
         )
         
         result_df = extractor.process_videos()
         
-        # Save results to a file for professional output
-        output_file = Path(args.input_dir).expanduser().parent / "video_segment_metadata.csv"
-        result_df.to_csv(output_file, index=False)
         
         logging.info(f"\n--- Processing Complete ---")
         logging.info(f"Total segments generated: {len(result_df)}")
-        logging.info(f"Results saved to: {output_file}")
+        logging.info(f"Results saved to: {args.output_dir}")
         
     except FileNotFoundError as e:
         logging.error(f"Error: {e}")
