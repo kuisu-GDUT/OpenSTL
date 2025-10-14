@@ -5,6 +5,7 @@ import warnings
 import logging
 
 from torch.utils.data import Dataset
+from tqdm import tqdm
 from openstl.datasets.pipelines.transforms import (Compose, CenterCrop, ClipToTensor,
                                                    Resize, Normalize)
 from openstl.datasets.utils import create_loader
@@ -65,6 +66,7 @@ class EmbryoVedioDataset(Dataset):
         df_file['file_path'] = df_file.apply(lambda row: os.path.join(row['root'], row['filename']), axis=1)
         self.file_list = list(df_file["file_path"])
         self.start_frame_list = list(df_file["start_frame"])
+        self.frames_list = list(df_file["frames"])
         assert len(self.file_list) == len(self.start_frame_list), "file_list and label_list should have the same length."
         # self.label_array = list(file_list.values[1:, 0])
 
@@ -78,7 +80,7 @@ class EmbryoVedioDataset(Dataset):
         self.mean = None
         self.std = None
 
-    def loadvideo_decord(self, sample, start_frame:int):
+    def loadvideo_decord(self, sample, start_frame:int, frames:int):
         """Load video content using Decord"""
         fname = sample
 
@@ -99,16 +101,22 @@ class EmbryoVedioDataset(Dataset):
             print("video cannot be loaded by decord: ", fname)
             return []
 
-        if self.mode == 'test':
-            all_index = [x for x in range(0, len(vr), self.frame_sample_rate)]
-            while len(all_index) < self.seq_length:
-                all_index.append(all_index[-1])
-            vr.seek(0)
-            buffer = vr.get_batch(all_index).asnumpy()
-            return buffer
+        # if self.mode == 'test':
+        #     all_index = [x for x in range(0, len(vr), self.frame_sample_rate)]
+        #     while len(all_index) < self.seq_length:
+        #         all_index.append(all_index[-1])
+        #     vr.seek(0)
+        #     buffer = vr.get_batch(all_index).asnumpy()
+        #     return buffer
 
         # handle temporal segments
         converted_len = int(self.seq_length * self.frame_sample_rate)
+        if start_frame + converted_len > frames:
+            if frames - converted_len >= 0:
+                start_frame = frames - converted_len
+            else:
+                start_frame = 0
+                converted_len = frames
         # seg_len = len(vr) // self.num_segment
 
         all_index = []
@@ -130,7 +138,7 @@ class EmbryoVedioDataset(Dataset):
 
         vr.seek(0)
         buffer = vr.get_batch(all_index).asnumpy()
-        buffer = buffer.transpose((0, 3, 1, 2))  # (T, H, W, C) -> (T, C, H, W)
+        
         return buffer
 
     def _augment_seq(self, buffer):
@@ -144,14 +152,16 @@ class EmbryoVedioDataset(Dataset):
         """Visualize a sequence of video frames."""
         
         example_idx = 0
+        buffer = buffer.transpose((0, 3, 1, 2))  # (T, H, W, C) -> (T, C, H, W)
         show_video_line(buffer, ncols=self.seq_length, vmax=0.6, cbar=False, out_path=out_path, format='png', use_rgb=True)
 
 
     def __getitem__(self, idx):
         sample = self.file_list[idx]
         start_frame = self.start_frame_list[idx]
-        buffer = self.loadvideo_decord(sample, start_frame=start_frame)
-        self.show_vedio(buffer, out_path=f'/home/sukui/99.tmp/embryo/{os.path.basename(sample)}_{self.mode}.png')
+        frames = self.frames_list[idx]
+        buffer = self.loadvideo_decord(sample, start_frame=start_frame, frames=frames)
+        # self.show_vedio(buffer, out_path=f'/home/sukui/99.tmp/embryo/{os.path.basename(sample)}_{self.mode}.png')
         if len(buffer) == 0:
             while len(buffer) == 0:
                 warnings.warn("video {} not correctly loaded during {}ing".format(sample, self.mode))
@@ -165,9 +175,11 @@ class EmbryoVedioDataset(Dataset):
 
         # transform
         buffer = self.data_transform(buffer).permute(1, 0, 2, 3)  # (C, T, H, W) -> (T, C, H, W)
-        data = buffer[0:-1, ...]
+        data = buffer[:-1, ...]
         labels = buffer[1:, ...]
-        print(sample, buffer.shape, data.shape, labels.shape)
+        # print(sample, buffer.shape, data.shape, labels.shape)
+        if self.mode == 'test':
+            return data
 
         return data, labels
 
@@ -213,11 +225,11 @@ def load_data(batch_size, val_batch_size, data_root, num_workers=4, data_name='e
 if __name__ == '__main__':
 
     dataloader_train, _, dataloader_test = \
-        load_data(batch_size=16,
-                  val_batch_size=4,
+        load_data(batch_size=8,
+                  val_batch_size=8,
                   data_root='/home/sukui/01.data/02.embryo_images/',
                   data_name='embryo_vedio_anno',
-                  num_workers=4,
+                  num_workers=2,
                   pre_seq_length=4, aft_seq_length=4,
                   use_prefetcher=True, distributed=False,
                   frame_sample_rate=40)
@@ -226,6 +238,6 @@ if __name__ == '__main__':
     for item in dataloader_train:
         print(item[0].shape, item[1].shape)
         break
-    for item in dataloader_test:
+    for item in tqdm(dataloader_test, desc='test'):
         print(item[0].shape, item[1].shape)
-        break
+        # break
