@@ -22,6 +22,14 @@ dataset_parameters = {
         'data_name': 'mnist',
         'metrics': ['mse', 'mae', 'ssim', 'psnr'],
     },
+    'embryo_vedio_anno': {
+        'in_shape': [10, 3, 128, 128],
+        'pre_seq_length': 10,
+        'aft_seq_length': 1,
+        'total_length': 10,
+        'data_name': 'embryo_vedio_anno',
+        'metrics': ['mse', 'mae', 'ssim', 'psnr'],
+    },
     'mmnist_cifar': {
         'in_shape': [10, 3, 64, 64],
         'pre_seq_length': 10,

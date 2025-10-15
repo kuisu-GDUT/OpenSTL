@@ -177,7 +177,6 @@ class EmbryoVedioDataset(Dataset):
         buffer = self.data_transform(buffer).permute(1, 0, 2, 3)  # (C, T, H, W) -> (T, C, H, W)
         data = buffer[:-1, ...]
         labels = buffer[1:, ...]
-        # print(sample, buffer.shape, data.shape, labels.shape)
         if self.mode == 'test':
             return data
 
