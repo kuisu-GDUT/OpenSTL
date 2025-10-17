@@ -156,6 +156,8 @@ def show_video_gif_multiple(prev, true, pred, vmax=0.6, vmin=0.0, cmap='gray', n
 def show_video_gif_single(data, out_path=None, use_rgb=False):
     """generate gif with a video sequence"""
     images = []
+    if data.max() <= 1:
+        data = (data*255).astype(np.uint8)
     if len(data.shape) > 3:
         data=data.swapaxes(1, 2).swapaxes(2, 3)
 

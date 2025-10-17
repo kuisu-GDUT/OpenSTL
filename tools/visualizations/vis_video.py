@@ -47,11 +47,14 @@ def main():
         method_list = os.listdir(args.work_dirs)
     else:
         method_list = [args.work_dirs.split('/')[-1]]
+        print(f"The methods to visualize: {method_list}")
         base_dir = base_dir.split(method_list[0])[0]
+    
 
     use_rgb = False if args.dataname in ['mfmnist', 'mmnist', 'kth20', 'kth', 'kth40'] else True
     config = args.__dict__
     config.update(dataset_parameters[args.dataname])
+    # idx, ncols = args.index, config['aft_seq_length']
     idx, ncols = args.index, config['aft_seq_length']
     if not os.path.isdir(args.save_dirs):
         os.mkdir(args.save_dirs)
@@ -88,8 +91,19 @@ def main():
         elif 'taxibj' in args.dataname:
             inputs = show_taxibj(inputs[idx, 0:ncols, ...], cmap='viridis').transpose(0, 3, 1, 2)
             trues = show_taxibj(trues[idx, 0:ncols, ...], cmap='viridis').transpose(0, 3, 1, 2)
-        else:
+        elif 'embryo' in args.dataname:
+            inputs = min_max_norm(inputs)
+            trues = min_max_norm(trues)
             inputs, trues = inputs[idx], trues[idx]
+            # inputs = inputs[idx].transpose(0, 2, 3, 1)
+            # trues = trues[idx].transpose(0, 2, 3, 1)
+        else:
+            inputs = min_max_norm(inputs)
+            trues = min_max_norm(trues)
+            inputs, trues = inputs[idx], trues[idx]
+
+        print(f"{method} inputs: {inputs.shape}, trues: {trues.shape}, predicts: {predicts_dict[method].shape}, min:{inputs.min()}, max:{inputs.max()}")
+
         if not args.reload_input:  # load the input and true for each method
             break
         else:
@@ -110,12 +124,13 @@ def main():
             preds = preds.transpose(0, 3, 1, 2)
         else:
             preds = predicts_dict[method][idx]
+            preds = min_max_norm(preds)
 
         if i == 0:
             show_video_line(inputs.copy(), ncols=config['pre_seq_length'], vmax=0.6, cbar=False,
                 out_path='{}/{}_input{}'.format(args.save_dirs, args.dataname+c_surfix, str(idx)+'.png'),
                 format='png', use_rgb=use_rgb)
-            show_video_line(trues.copy(), ncols=config['aft_seq_length'], vmax=0.6, cbar=False,
+            show_video_line(trues.copy(), ncols=config['pre_seq_length'], vmax=0.6, cbar=False,
                 out_path='{}/{}_true{}'.format(args.save_dirs, args.dataname+c_surfix, str(idx)+'.png'),
                 format='png', use_rgb=use_rgb)
             show_video_gif_single(inputs.copy(), use_rgb=use_rgb,
@@ -123,13 +138,15 @@ def main():
             show_video_gif_single(trues.copy(), use_rgb=use_rgb,
                 out_path='{}/{}_{}_{}_true'.format(args.save_dirs, args.dataname+c_surfix, method, idx))
 
-        show_video_line(preds, ncols=ncols, vmax=0.6, cbar=False,
+        show_video_line(preds, ncols=config['pre_seq_length'], vmax=0.6, cbar=False,
                         out_path='{}/{}_{}_{}'.format(args.save_dirs, args.dataname+c_surfix, method, str(idx)+'.png'),
                         format='png', use_rgb=use_rgb)
-        show_video_gif_multiple(inputs, trues, preds, use_rgb=use_rgb,
-                                out_path='{}/{}_{}_{}'.format(args.save_dirs, args.dataname+c_surfix, method, idx))
         show_video_gif_single(preds, use_rgb=use_rgb,
                               out_path='{}/{}_{}_{}_pred'.format(args.save_dirs, args.dataname+c_surfix, method, idx))
+        if preds.shape[0] == inputs.shape[0]:
+            show_video_gif_multiple(inputs, trues, preds, use_rgb=use_rgb,
+                                    out_path='{}/{}_{}_{}'.format(args.save_dirs, args.dataname+c_surfix, method, idx))
+        
 
 
 if __name__ == '__main__':

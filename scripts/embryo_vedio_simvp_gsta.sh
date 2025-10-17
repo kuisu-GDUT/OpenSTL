@@ -7,4 +7,16 @@ python tools/train.py \
     --lr 1e-3 \
     -c configs/mmnist/simvp/SimVP_gSTA.py \
     --gpus 1 2 3 \
-    --ex_name embryo_vedio_simvp_gsta.v1
+    --ex_name embryo_vedio_simvp_gsta.inseq10-outseq10.v1
+
+# # test
+# python tools/test.py \
+#     -d embryo_vedio_anno \
+#     --data_root /home/sukui/01.data/02.embryo_images \
+#     --lr 1e-3 \
+#     -c configs/mmnist/simvp/SimVP_gSTA.py \
+#     --test \
+#     --ckpt_path /home/sukui/03.projects/01.pgt/OpenSTL/work_dirs/embryo_vedio_simvp_gsta.v1/checkpoints/best.ckpt \
+#     --gpus 0 \
+#     --ex_name embryo_vedio_simvp_gsta.v2
+

@@ -59,7 +59,7 @@ class EmbryoVedioDataset(Dataset):
         self.num_segment = num_segment
         assert list_path.endswith('csv')
         self.mode = os.path.basename(list_path).split('.')[0].lower()
-        assert self.mode in ['train', 'val', 'test']
+        assert self.mode in ['train', 'val', 'test', 'test_sample']
 
         import pandas as pd
         df_file = pd.read_csv(list_path, delimiter=',')
@@ -175,10 +175,10 @@ class EmbryoVedioDataset(Dataset):
 
         # transform
         buffer = self.data_transform(buffer).permute(1, 0, 2, 3)  # (C, T, H, W) -> (T, C, H, W)
-        data = buffer[:-1, ...]
-        labels = buffer[1:, ...]
-        if self.mode == 'test':
-            return data
+        data = buffer[:self.pre_seq_length, ...]
+        labels = buffer[-self.aft_seq_length:, ...]
+        # if self.mode == 'test':
+        #     return data
 
         return data, labels
 
@@ -196,7 +196,7 @@ def load_data(batch_size, val_batch_size, data_root, num_workers=4, data_name='e
     val_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'F0/val.csv'), image_size,
                             pre_seq_length=pre_seq_length, aft_seq_length=aft_seq_length,
                             frame_sample_rate=frame_sample_rate, keep_aspect_ratio=True, use_augment=False)
-    test_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'F0/test.csv'), image_size,
+    test_set = EmbryoVedioDataset(data_root, os.path.join(data_root, 'F0/test_sample.csv'), image_size,
                             pre_seq_length=pre_seq_length, aft_seq_length=aft_seq_length,
                             frame_sample_rate=frame_sample_rate, keep_aspect_ratio=True, use_augment=False)
     dataloader_train = create_loader(train_set,
