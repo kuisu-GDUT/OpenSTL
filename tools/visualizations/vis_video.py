@@ -128,18 +128,18 @@ def main():
 
         if i == 0:
             show_video_line(inputs.copy(), ncols=config['pre_seq_length'], vmax=0.6, cbar=False,
-                out_path='{}/{}_input{}'.format(args.save_dirs, args.dataname+c_surfix, str(idx)+'.png'),
+                out_path='{}/{}_{}_input{}'.format(args.save_dirs, args.dataname+c_surfix, method, str(idx)+'.png'),
                 format='png', use_rgb=use_rgb)
             show_video_line(trues.copy(), ncols=config['pre_seq_length'], vmax=0.6, cbar=False,
-                out_path='{}/{}_true{}'.format(args.save_dirs, args.dataname+c_surfix, str(idx)+'.png'),
+                out_path='{}/{}_{}_true{}'.format(args.save_dirs, args.dataname+c_surfix, method, str(idx)+'.png'),
                 format='png', use_rgb=use_rgb)
             show_video_gif_single(inputs.copy(), use_rgb=use_rgb,
                 out_path='{}/{}_{}_{}_input'.format(args.save_dirs, args.dataname+c_surfix, method, idx))
             show_video_gif_single(trues.copy(), use_rgb=use_rgb,
                 out_path='{}/{}_{}_{}_true'.format(args.save_dirs, args.dataname+c_surfix, method, idx))
 
-        show_video_line(preds, ncols=config['pre_seq_length'], vmax=0.6, cbar=False,
-                        out_path='{}/{}_{}_{}'.format(args.save_dirs, args.dataname+c_surfix, method, str(idx)+'.png'),
+        show_video_line(preds, ncols=ncols, vmax=0.6, cbar=False,
+                        out_path='{}/{}_{}_{}'.format(args.save_dirs, args.dataname+c_surfix, method, str(idx)+'pred.png'),
                         format='png', use_rgb=use_rgb)
         show_video_gif_single(preds, use_rgb=use_rgb,
                               out_path='{}/{}_{}_{}_pred'.format(args.save_dirs, args.dataname+c_surfix, method, idx))
