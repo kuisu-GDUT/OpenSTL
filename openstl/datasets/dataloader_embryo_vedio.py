@@ -27,6 +27,18 @@ def int_to_str(num, str_len=6):
     str_num = (str_len - len(num)) * '0' + num
     return str_num
 
+class RandomRotate90:
+    """随机旋转90°的倍数"""
+    
+    def __init__(self, p=1):
+        self.p = p
+    
+    def __call__(self, clip):
+        if np.random.random() < self.p:
+            k = np.random.randint(1, 4)  # 1, 2, 3 对应 90°, 180°, 270°
+            rotated_clip = [np.rot90(img, k) for img in clip]
+            return rotated_clip
+        return clip
 
 class EmbryoVedioDataset(Dataset):
     """ copy from Video Classification Kinetics Dataset
@@ -66,7 +78,7 @@ class EmbryoVedioDataset(Dataset):
 
         self.data_transform = Compose([
             Resize(image_size, interpolation='bilinear'),
-            RandomRotation(90),
+            RandomRotate90(0.75),
             CenterCrop(size=(image_size, image_size)),
             ClipToTensor(),
             Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
