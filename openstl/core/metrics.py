@@ -203,6 +203,8 @@ def metric(
     Returns:
         dict: evaluation results
     """
+    mean = np.array([0.485, 0.456, 0.406])[:, None, None]
+    std = np.array([0.229, 0.224, 0.225])[:, None, None]
     if mean is not None and std is not None:
         pred = pred * std + mean
         true = true * std + mean
@@ -284,13 +286,11 @@ def metric(
         ssim = 0
         for b in range(pred.shape[0]):
             for f in range(pred.shape[1]):
-                import pdb
-
-                pdb.set_trace()
                 ssim += cal_ssim(
                     pred[b, f].swapaxes(0, 2),
                     true[b, f].swapaxes(0, 2),
-                    multichannel=True,
+                    channel_axis=-1,
+                    data_range=clip_range[1] - clip_range[0],
                 )
         eval_res["ssim"] = ssim / (pred.shape[0] * pred.shape[1])
 
