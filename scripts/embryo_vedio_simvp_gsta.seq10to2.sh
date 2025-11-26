@@ -6,8 +6,8 @@ python tools/train.py \
     --data_root /home/sukui/01.data/02.embryo_images \
     --lr 1e-3 \
     -c configs/mmnist/simvp/SimVP_gSTA.py \
-    --gpus 1 2 3 \
-    --ex_name embryo_vedio_simvp_gsta.inseq10to2.v1
+    --gpus 0 1 2 3 \
+    --ex_name embryo_vedio_simvp_gsta.inseq10to2.v1_fixed
 
 # # test
 # python tools/test.py \

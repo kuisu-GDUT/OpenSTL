@@ -20,5 +20,5 @@ python tools/test.py \
     --test \
     --ckpt_path /home/sukui/03.projects/01.pgt/OpenSTL/work_dirs/embryo_vedio_simvp_gsta.inseq10to2.v2/checkpoints/best.ckpt \
     --gpus 0 \
-    --ex_name embryo_vedio_simvp_gsta.inseq10to2.v1
+    --ex_name embryo_vedio_simvp_gsta.inseq10to2.v1_fixed
 
