@@ -1,7 +1,7 @@
 #!/bin/bash
 
-export PYTHONPATH="$(pwd)"
 ROOT=/home/sukui/03.projects/01.pgt/OpenSTL
+export PYTHONPATH="$(pwd)":$PYTHONPATH
 cd $ROOT
 
 python3 "openstl/datasets/img2video_converter.py" \
